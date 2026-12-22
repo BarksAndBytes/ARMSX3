@@ -1,5 +1,6 @@
-# Publishes the newest successful Poco X7 Pro build as a GitHub release. Push a tag to run it:
-#   git tag poco-x7-pro-v2 && git push origin poco-x7-pro-v2
+# Publishes the newest successful Poco X7 Pro build as a GitHub release. To run it, push a tag such
+# as poco-x7-pro-v2, or publish a release with that new tag on GitHub, targeting the poco-x7-pro
+# branch: the job then fills in the notes and attaches the APK.
 # It takes the APK that poco-x7-pro.yml already built rather than building again.
 name: Poco X7 Pro release
 
@@ -50,4 +51,12 @@ jobs:
 
           Built from commit $BUILD_SHA.
           EOF
-          gh release create "$GITHUB_REF_NAME" ARMSX3-Poco-X7-Pro.apk --verify-tag --prerelease --title "ARMSX3 for Poco X7 Pro (${GITHUB_REF_NAME##*-})" --notes-file notes.md
+          title="ARMSX3 for Poco X7 Pro (${GITHUB_REF_NAME##*-})"
+          # Publishing on the website makes the tag and the release together, so look first
+          sleep 10
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" ARMSX3-Poco-X7-Pro.apk --clobber
+            gh release edit "$GITHUB_REF_NAME" --prerelease --title "$title" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" ARMSX3-Poco-X7-Pro.apk --verify-tag --prerelease --title "$title" --notes-file notes.md
+          fi
