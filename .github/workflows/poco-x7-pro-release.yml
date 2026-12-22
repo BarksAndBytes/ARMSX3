@@ -1,0 +1,53 @@
+# Publishes the newest successful Poco X7 Pro build as a GitHub release. Push a tag to run it:
+#   git tag poco-x7-pro-v2 && git push origin poco-x7-pro-v2
+# It takes the APK that poco-x7-pro.yml already built rather than building again.
+name: Poco X7 Pro release
+
+on:
+  push:
+    tags:
+      - poco-x7-pro-v*
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch the APK
+        run: |
+          read -r run sha < <(gh run list --workflow poco-x7-pro.yml --branch poco-x7-pro --status success --limit 1 --json databaseId,headSha --jq '.[0] | "\(.databaseId) \(.headSha)"')
+          gh run download "$run" --name armsx3-poco-x7-pro --dir apk
+          mapfile -t found < <(find apk -name '*.apk')
+          test "${#found[@]}" -eq 1
+          mv "${found[0]}" ARMSX3-Poco-X7-Pro.apk
+          echo "BUILD_SHA=$sha" >> "$GITHUB_ENV"
+
+      - name: Check it
+        run: |
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs ARMSX3-Poco-X7-Pro.apk
+          "$tools/aapt2" dump badging ARMSX3-Poco-X7-Pro.apk | grep -E "^package|^application-label:|native-code"
+          "$tools/aapt2" dump badging ARMSX3-Poco-X7-Pro.apk | grep -q "name='com.armsx3.pocox7pro'"
+          unzip -p ARMSX3-Poco-X7-Pro.apk lib/arm64-v8a/libarmsx3-core.so > core.so
+          for text in ARMSX3-performance.txt ARMSX3_SPU_FAST_CORES_ONLY; do grep -qa "$text" core.so; done
+          sha256sum ARMSX3-Poco-X7-Pro.apk
+
+      - name: Publish
+        run: |
+          cat > notes.md <<EOF
+          Unofficial ARMSX3 build for the Xiaomi Poco X7 Pro (Dimensity 8400-Ultra). It will crash on phones with a CPU older than ARMv8.6. Not yet tested on a phone.
+
+          - Compiled for the Cortex-A725
+          - The app's own thread scheduler lets SPU threads use seven cores instead of three
+          - Writes a performance log to \`cache/ARMSX3-performance.txt\` in the data folder
+          - Installs next to the official app, as "ARMSX3 Poco"
+
+          Built from commit $BUILD_SHA.
+          EOF
+          gh release create "$GITHUB_REF_NAME" ARMSX3-Poco-X7-Pro.apk --verify-tag --prerelease --title "ARMSX3 for Poco X7 Pro (${GITHUB_REF_NAME##*-})" --notes-file notes.md
