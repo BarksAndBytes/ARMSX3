@@ -12,6 +12,7 @@
 #include "Emu/RSX/Overlays/overlay_debug_overlay.h"
 #include "Emu/Cell/Modules/cellVideoOut.h"
 #include "Emu/RSX/rsx_profiler.h"
+#include "Emu/perf_diag.hpp"
 #include "Emu/RSX/vertical_stretch.h"
 #include "vkutils/gpu_timer.h"
 
@@ -923,6 +924,7 @@ void VKGSRender::present(vk::frame_context_t *ctx, bool lock_queue)
 			// Its own bucket: it was charged to whatever method called flip, and on some drivers
 			// the window system holds the RSX thread here until GPU work finishes.
 			RSX_PROF_SCOPE(queue_present);
+			diag::rsx_wait log_wait(diag::wait::display);
 			present_result = m_swapchain->present(ctx->present_wait_semaphore, ctx->present_image);
 		}
 		if (lock_queue) vk::release_global_submit_lock();
@@ -2142,6 +2144,7 @@ bool VKGSRender::present_frame(const rsx::display_flip_info_t& info)
 	// whole present path -- overlays, blit, submit -- as swapchain wait.
 	{
 	rsx::prof::scope acquire_scope{rsx::prof::bucket::present_wait};
+	diag::rsx_wait log_wait(diag::wait::display);
 	// Bounds THIS flip's acquire loop. m_consecutive_swapchain_rebuild_failures only counts
 	// rebuilds that FAIL, and the OUT_OF_DATE arm resets it to 0 and continues whenever a rebuild
 	// SUCCEEDS -- so a swapchain that rebuilds cleanly and then immediately reports out-of-date

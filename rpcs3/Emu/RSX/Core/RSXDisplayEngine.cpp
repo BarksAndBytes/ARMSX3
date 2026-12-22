@@ -12,6 +12,7 @@
 #include "Emu/system_config.h"
 #include "Emu/system_utils.hpp"
 #include "Emu/android_app_state.h"
+#include "Emu/perf_diag.hpp"
 #include "Emu/RSX/rsx_profiler.h"
 
 #include "util/asm.hpp"
@@ -170,6 +171,7 @@ namespace rsx
 					const auto delay_us = target_rsx_flip_time - time;
 					{
 						RSX_PROF_SCOPE(idle);
+						diag::rsx_wait log_wait(diag::wait::limiter);
 						lv2_obj::wait_timeout(delay_us, nullptr, false);
 					}
 					m_pump->performance_counters.idle_time += delay_us;

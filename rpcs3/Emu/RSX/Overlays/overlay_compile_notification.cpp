@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "overlay_message.h"
 #include "overlay_loading_icon.hpp"
+#include "Emu/perf_diag.hpp"
 
 namespace rsx
 {
@@ -28,6 +29,10 @@ namespace rsx
 
 		void show_spu_compile_notification()
 		{
+			// Counted here rather than in the SPU compiler: that file is part of the SPU object cache's
+			// key, so including the log there would throw the cache away whenever the log changes.
+			diag::note_spu_program();
+
 			// Called for every SPU function built during play, which on a first run is thousands a
 			// minute from several SPU threads at once. Refresh the message at most twice a second,
 			// so the hint costs nothing next to the compile it announces.

@@ -12,6 +12,7 @@
 #include <pthread.h>
 #endif
 #include "Emu/system_config.h"
+#include "Emu/perf_diag.hpp"
 
 #include "util/sysinfo.hpp"
 
@@ -276,6 +277,9 @@ namespace vk
 		const std::vector<glsl::program_input>& fs_inputs,
 		op_flags flags)
 	{
+		diag::rsx_wait log_wait(diag::wait::compile);
+		diag::note_pipeline();
+
 		auto program = std::make_unique<glsl::program>(*m_device, create_info, vs_inputs, fs_inputs);
 		program->link(m_pipeline_cache, flags & SEPARATE_SHADER_OBJECTS);
 		return program;
@@ -299,6 +303,9 @@ namespace vk
 			note_pipeline_failure();
 			return {};
 		}
+
+		diag::rsx_wait log_wait(diag::wait::compile);
+		diag::note_pipeline();
 
 		VkPipelineShaderStageCreateInfo shader_stages[2] = {};
 		shader_stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;

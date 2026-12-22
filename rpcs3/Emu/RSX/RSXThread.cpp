@@ -25,6 +25,7 @@
 
 #include "Emu/Memory/vm_reservation.h"
 #include "Emu/System.h"
+#include "Emu/perf_diag.hpp"
 #include "Emu/system_utils.hpp"
 #include "Emu/Cell/PPUThread.h"
 #include "Emu/Cell/PPUDisAsm.h"
@@ -2333,6 +2334,7 @@ namespace rsx
 		static const bool s_prof_env = [] { const char* v = std::getenv("ARMSX3_RSX_PROFILER"); return v && *v == '1'; }();
 		prof::set_enabled(s_prof_env || g_cfg.video.rsx_profiler.get());
 		prof::tick_frame();
+		diag::note_frame(performance_counters.idle_time.load());
 
 		bool pause_emulator = false;
 

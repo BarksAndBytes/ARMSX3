@@ -164,8 +164,11 @@ object Thermals {
         runCatching { MainActivityRuntime.prefs.edit().putInt(PREF_INTERVAL, intervalSec.value).apply() }
     }
 
+    // Always fed, because the core's performance problem log records temperatures too; whether the
+    // overlay draws them is the show flag.
     private fun apply(context: Context) {
-        if (osdEnabled.value) start(context) else stop()
+        start(context)
+        runCatching { com.armsx3.core.ARMSX3.instance.setThermals(cpu, gpu, battery, osdEnabled.value) }
     }
 
     private fun start(context: Context) {
@@ -175,20 +178,14 @@ object Thermals {
         val pump = object : Runnable {
             override fun run() {
                 if (!feeding) return
-                val interval = intervalSec.value * 1000L
+                // Nobody is watching the number while the overlay row is off
+                val interval = if (osdEnabled.value) intervalSec.value * 1000L else 5000L
                 poll(app, interval)
-                runCatching { com.armsx3.core.ARMSX3.instance.setThermals(cpu, gpu, battery, true) }
+                runCatching { com.armsx3.core.ARMSX3.instance.setThermals(cpu, gpu, battery, osdEnabled.value) }
                 handler.postDelayed(this, interval)
             }
         }
         handler.post(pump)
-    }
-
-    private fun stop() {
-        feeding = false
-        handler.removeCallbacksAndMessages(null)
-        // Tell the overlay to stop drawing them rather than leaving the last values frozen there.
-        runCatching { com.armsx3.core.ARMSX3.instance.setThermals(NONE, NONE, NONE, false) }
     }
 
     /** "48" degrees, or null when there is no reading. */

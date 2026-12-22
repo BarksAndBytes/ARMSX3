@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "perf_monitor.hpp"
+#include "perf_diag.hpp"
 
 #include "Emu/System.h"
 #include "Emu/Cell/timers.hpp"
@@ -383,6 +384,8 @@ void perf_monitor::operator()()
 		armsx3_restore_affinity(get_system_time());
 #endif
 
+		diag::update();
+
 		double total_usage = 0.0;
 
 		stats.get_per_core_usage(per_core_usage, total_usage);
@@ -488,6 +491,7 @@ void perf_monitor::operator()()
 			if (thread_ctrl::state() == thread_state::aborting)
 			{
 				// Log once before terminating
+				diag::finish();
 				break;
 			}
 		}

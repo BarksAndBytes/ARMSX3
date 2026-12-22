@@ -555,6 +555,14 @@ struct cfg_root : cfg::node
 		cfg::_bool use_recursive_scan{this, "Use recursive scan", false};
 		cfg::string gdb_server{ this, "GDB Server", "127.0.0.1:2345" };
 		cfg::_bool silence_all_logs{ this, "Silence All Logs", false, true };
+		// ARMSX3-performance.txt: what held the frame rate back, every 10 seconds. See Emu/perf_diag.hpp.
+		cfg::_bool performance_problem_log{ this, "Performance Problem Log",
+#ifdef __ANDROID__
+			true,
+#else
+			false,
+#endif
+			true };
 		cfg::string title_format{ this, "Window Title Format", "FPS: %F | %R | %V | %T [%t]", true };
 		cfg::_bool pause_during_home_menu{this, "Pause Emulation During Home Menu", false, false };
 		cfg::_bool play_music_during_boot{this, "Play music during boot sequence", true, true };

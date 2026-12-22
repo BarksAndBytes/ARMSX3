@@ -17,6 +17,7 @@ add_library(rpcs3_emu STATIC
     title.cpp
     perf_meter.cpp
     perf_monitor.cpp
+    perf_diag.cpp
     IPC_config.cpp
     IPC_socket.cpp
 )

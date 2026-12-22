@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "Emu/perf_diag.hpp"
 #include "Emu/system_config.h"
 #include "VKHelpers.h"
 #include "VKGSRender.h"
@@ -234,6 +235,7 @@ namespace vk
 		}
 
 		rsx_log.notice("Vulkan: Renderer initialized on device '%s'", gpu_name);
+		diag::set_gpu(fmt::format("%s, %s %s", gpu_name, g_render_device->get_malisx2() ? "MaliSX2 driver" : "driver", gpu.get_driver_version()));
 
 		{
 			// Buffer memory tests, only useful for portability on macOS

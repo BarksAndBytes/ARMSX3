@@ -8,6 +8,7 @@
 
 #include "Emu/Cell/timers.hpp"
 #include "Emu/System.h"
+#include "Emu/perf_diag.hpp"
 #include "Utilities/Thread.h"
 #include "Emu/RSX/rsx_profiler.h"
 
@@ -595,6 +596,7 @@ namespace vk
 	VkResult wait_for_fence(fence* pFence, u64 timeout)
 	{
 		RSX_PROF_SCOPE(fence_wait);
+		diag::rsx_wait log_wait(diag::wait::gpu);
 
 		pFence->wait_flush();
 
@@ -686,6 +688,7 @@ namespace vk
 	VkResult wait_for_event(event* pEvent, u64 timeout)
 	{
 		RSX_PROF_SCOPE(fence_wait);
+		diag::rsx_wait log_wait(diag::wait::gpu);
 
 		// Convert timeout to TSC cycles. Timeout accuracy isn't super-important, only fast response when event is signaled (within 10us if possible)
 		const u64 freq = utils::get_tsc_freq();
