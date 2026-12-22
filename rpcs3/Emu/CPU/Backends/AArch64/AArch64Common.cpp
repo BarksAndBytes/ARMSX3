@@ -71,6 +71,7 @@ namespace aarch64
         { 0x41, 0xd4e, "armv9-a+fp16+bf16+i8mm", "", "Cortex-X3", "cortex-x3" },
         { 0x41, 0xd80, "armv9.2-a+fp16+bf16+i8mm", "", "Cortex-A520", "cortex-a520" },
         { 0x41, 0xd81, "armv9.2-a+fp16+bf16+i8mm", "", "Cortex-A720", "cortex-a720" },
+        { 0x41, 0xd87, "armv9.2-a+fp16+bf16+i8mm", "", "Cortex-A725", "cortex-a725" },
         { 0x41, 0xd82, "armv9.2-a+fp16+bf16+i8mm", "", "Cortex-X4", "cortex-x4" },
         { 0x41, 0xd44, "armv8.2-a+fp16+dotprod", "", "Cortex-X1", "cortex-x1" },
         { 0x41, 0xd4c, "armv8.2-a+fp16+dotprod", "", "Cortex-X1c", "cortex-x1c" },

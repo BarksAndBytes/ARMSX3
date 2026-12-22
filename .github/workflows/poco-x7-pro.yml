@@ -1,0 +1,163 @@
+# One APK, for the Xiaomi Poco X7 Pro (Dimensity 8400-Ultra, eight Cortex-A725). It will crash on
+# phones whose CPU is older than ARMv8.6.
+#
+# The same steps as the Android job in armsx3.yml, with these differences:
+#   -march=armv8.6-a+fp16   lets the C++ use what the A725 has over the ARMv8.2 baseline (int8 matrix
+#                           and mixed-sign dot products, RCpc loads). Not armv9-a, which would also
+#                           let the compiler emit SVE2; the PPU/SPU recompilers use that at run time
+#                           by themselves.
+#   -mtune=cortex-a725      instruction scheduling for that core
+#   USE_LTO=ON              ThinLTO, as for release builds
+#   its own app id          installs next to the released app instead of being refused over it
+#
+# There is no PGO profile in the repository, so this build goes without one.
+name: Poco X7 Pro
+
+on:
+  push:
+    branches:
+      - poco-x7-pro
+  workflow_dispatch:
+
+concurrency:
+  group: poco-x7-pro
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  android:
+    name: Poco X7 Pro APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      NDK_VERSION: 29.0.14206865
+      CMAKE_VERSION: 3.30.5
+      CCACHE_VERSION: 4.14.3
+      CCACHE_SHA256: e4583fd653b794a480b9915358679a75cdd7a7010dd865eaf4cbdc61e665a3f0
+      ANDROID_API: 33
+      ARM_MARCH: armv8.6-a+fp16
+      ARM_MTUNE: cortex-a725
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 3G
+      CCACHE_SLOPPINESS: include_file_mtime,include_file_ctime,time_macros
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install the NDK, CMake and ccache
+        run: |
+          yes | sdkmanager "ndk;${NDK_VERSION}" "cmake;${CMAKE_VERSION}" >/dev/null || true
+          # ccache comes from its release page so an Ubuntu mirror outage cannot fail the job.
+          ccache_dir="ccache-${CCACHE_VERSION}-linux-x86_64-musl-static"
+          curl -fsSL --retry 5 -o ccache.tar.gz \
+            "https://github.com/ccache/ccache/releases/download/v${CCACHE_VERSION}/${ccache_dir}.tar.gz"
+          echo "${CCACHE_SHA256}  ccache.tar.gz" | sha256sum -c -
+          tar -xzf ccache.tar.gz
+          sudo install "${ccache_dir}/ccache" /usr/local/bin/ccache
+          rm -rf ccache.tar.gz "${ccache_dir}"
+          ccache --version | head -1
+
+      # The core links against FFmpeg that android/ffmpeg.cmake builds once into build-ffmpeg/.
+      - name: Restore FFmpeg
+        uses: actions/cache@v4
+        with:
+          path: build-ffmpeg
+          key: android-ffmpeg-${{ hashFiles('android/build-ffmpeg.sh', 'android/ffmpeg.cmake') }}
+
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-poco-x7-pro-${{ github.run_id }}
+          restore-keys: ccache-poco-x7-pro-
+
+      # The upscaler includes librashader's loader header from 3rdparty/librashader, which is not
+      # checked in. This is the commit the iOS build pins, header only: librashader.so is
+      # loaded at run time and is not built here.
+      - name: Fetch the librashader header
+        run: |
+          pin="$(sed -n 's/^PIN=//p' ios/scripts/build-librashader-ios.sh)"
+          git init -q 3rdparty/librashader
+          git -C 3rdparty/librashader fetch -q --depth 1 https://github.com/SnowflakePowered/librashader.git "$pin"
+          git -C 3rdparty/librashader checkout -q FETCH_HEAD
+
+      # The JNI glue builds libadrenotools, another checkout the repository leaves out (see .gitignore).
+      - name: Fetch libadrenotools
+        run: |
+          dir=android/armsx3-ui/app/src/main/cpp/libadrenotools
+          git init -q $dir
+          git -C $dir fetch -q --depth 1 https://github.com/bylaws/libadrenotools.git 8fae8ce254dfc1344527e05301e43f37dea2df80
+          git -C $dir checkout -q FETCH_HEAD
+          git -C $dir submodule update -q --init --depth 1
+
+      - name: Configure the core
+        run: bash android/stamp-git-version.sh && bash android/configure.sh -DARMSX3_ARM_MARCH=$ARM_MARCH -DARMSX3_ARM_MTUNE=$ARM_MTUNE -DUSE_LTO=ON
+
+      # A cold build can outlast the job. Stopping the compile early still saves the compile cache,
+      # so the next run carries on from there.
+      - name: Build the core
+        run: |
+          export PATH="$ANDROID_HOME/cmake/$CMAKE_VERSION/bin:$PATH"
+          timeout 19000 ninja -C build-android android/libarmsx3-core.so
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+      - name: Stage the native libraries
+        run: |
+          strip="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          ui=android/armsx3-ui/app/src
+          mkdir -p $ui/main/jniLibs/arm64-v8a
+          "$strip" --strip-unneeded -o $ui/main/jniLibs/arm64-v8a/libarmsx3-core.so build-android/android/libarmsx3-core.so
+
+      # Each runner makes its own debug key, and Android refuses an update signed with another one.
+      # Keeping the first key lets a later build install over this one.
+      - name: Keep the signing key between builds
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: poco-x7-pro-debug-key
+
+      # So the two icons can be told apart when the released app is installed as well.
+      - name: Name the app
+        run: |
+          strings=android/armsx3-ui/app/src/main/res/values/strings.xml
+          sed -i 's|<string name="app_name">ARMSX3</string>|<string name="app_name">ARMSX3 Poco</string>|' $strings
+          grep -q 'ARMSX3 Poco' $strings
+
+      # The JNI glue prints hundreds of thousands of warnings. Left on, Gradle holds them all and runs
+      # out of heap.
+      - name: Build the APK
+        working-directory: android/armsx3-ui
+        env:
+          CFLAGS: -w
+          CXXFLAGS: -w
+        run: ./gradlew :app:assembleGithubRelease -Parmsx3.minSdk=$ANDROID_API -Parmsx3.needsDotprod=true -Parmsx3.appIdSuffix=.pocox7pro -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8" --stacktrace
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: armsx3-poco-x7-pro
+          path: android/armsx3-ui/app/build/outputs/apk/github/release/*.apk
+          if-no-files-found: error

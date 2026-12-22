@@ -553,8 +553,18 @@ namespace vk
 		// MaliSX2 compiles with Mesa's Mali compiler, not Arm's, and advertises shaderFloat16 on
 		// every Mali it drives; games draw with it on several Malis (12-07). Arm's own driver keeps the fp32 path.
 		const bool malisx2_fp16_ok = optional_features_support.malisx2;
+		// Nobody has recorded Arm's compiler failing on it either, so ARMSX3_MALI_FP16=1 in
+		// driver_env.txt lets Arm's driver use it, to find out. If games turn black, take it out again.
+		const char* const mali_fp16_env = std::getenv("ARMSX3_MALI_FP16");
+		const bool mali_fp16_ok = fp16_vendor == driver_vendor::ARM_MALI && mali_fp16_env && mali_fp16_env[0] == '1';
 
-		if (!adreno_fp16_ok && !malisx2_fp16_ok && is_MOBILE(get_driver_vendor()) && shader_types_support.allow_float16)
+		if (mali_fp16_ok)
+		{
+			rsx_log.warning("Mali: native float16 shader types %s (ARMSX3_MALI_FP16=1).",
+				shader_types_support.allow_float16 ? "enabled" : "not advertised by this driver");
+		}
+
+		if (!adreno_fp16_ok && !malisx2_fp16_ok && !mali_fp16_ok && is_MOBILE(get_driver_vendor()) && shader_types_support.allow_float16)
 		{
 			// Adreno advertises shaderFloat16, but its shader compiler rejects the
 			// SPIR-V RPCS3 generates with native float16_t in it -- every game

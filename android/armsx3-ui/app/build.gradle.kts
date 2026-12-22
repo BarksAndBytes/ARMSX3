@@ -95,6 +95,9 @@ android {
     productFlavors {
         create("github") {
             dimension = "distribution"
+            // For a build with its own signing key: Android refuses to install it over a released
+            // APK, so it gets its own app id and installs next to it.
+            applicationIdSuffix = project.findProperty("armsx3.appIdSuffix") as String?
         }
 
         create("play") {

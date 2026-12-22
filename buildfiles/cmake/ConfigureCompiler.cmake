@@ -61,6 +61,12 @@ else()
 			# and later, i.e. Snapdragon 845 (2018) onward. The legacy variant overrides this
 			# with armv8.1-a to stay below that line.
 			add_compile_options(-march=${ARMSX3_ARM_MARCH})
+
+			# Optional: schedule for one core, for a build meant for a single phone. Changes the
+			# order of instructions, never which ones are allowed.
+			if (ARMSX3_ARM_MTUNE)
+				add_compile_options(-mtune=${ARMSX3_ARM_MTUNE})
+			endif()
 		endif()
 	elseif(COMPILER_X86)
 		# Some compilers will set both X86 and ARM, so check explicitly for ARM first

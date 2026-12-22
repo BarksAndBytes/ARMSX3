@@ -10,6 +10,7 @@
 #include "Emu/system_config.h"
 #include "Thread.h"
 #include <bit>
+#include <cstdlib>
 #include <cstring>
 #include <cerrno>
 #include "Utilities/JIT.h"
@@ -18,6 +19,7 @@
 #endif
 #include <cfenv>
 #include <charconv>
+#include <fstream>
 
 #ifdef ARCH_ARM64
 #include "Emu/CPU/Backends/AArch64/AArch64Signal.h"
@@ -5247,6 +5249,54 @@ static const std::array<u32, 64>& get_arm_core_capacities()
 
 	return s_caps;
 }
+
+// True when every core is the same design and the clusters differ only in clock and cache, as on
+// the Dimensity 8400 (eight Cortex-A725: 1x 3.25, 3x 3.0 and 4x 2.1 GHz).
+//
+// Read from /proc/cpuinfo, which lists online cores only. Unless it names as many cores as sysfs
+// gives a capacity for, the answer is no: a hotplugged cluster must not make a real big.LITTLE
+// chip look uniform.
+static bool is_arm_single_core_design(u32 core_count)
+{
+	static const bool s_uniform = [core_count]
+	{
+		std::ifstream cpuinfo("/proc/cpuinfo");
+		std::string line, implementer, first;
+		u32 listed = 0;
+
+		while (std::getline(cpuinfo, line))
+		{
+			const auto colon = line.find(':');
+
+			if (colon == umax)
+			{
+				continue;
+			}
+
+			if (line.starts_with("CPU implementer"))
+			{
+				implementer = line.substr(colon + 1);
+			}
+			else if (line.starts_with("CPU part"))
+			{
+				const std::string model = implementer + line.substr(colon + 1);
+
+				if (listed++ == 0)
+				{
+					first = model;
+				}
+				else if (model != first)
+				{
+					return false;
+				}
+			}
+		}
+
+		return listed > 1 && listed == core_count;
+	}();
+
+	return s_uniform;
+}
 #endif
 
 void thread_ctrl::detect_cpu_layout()
@@ -5429,9 +5479,26 @@ u64 thread_ctrl::get_affinity_mask(thread_class group)
 				}
 			}
 
-			const u64 spu_mask = (std::popcount(fast_mask & ~prime_mask) > 1)
+			u64 spu_mask = (std::popcount(fast_mask & ~prime_mask) > 1)
 				? (fast_mask & ~prime_mask)
 				: fast_mask;
+
+			// Where every core is the same design there is no little cluster to keep the SPUs off.
+			// On a Dimensity 8400 the four 2.1 GHz Cortex-A725s sit at about 65% of the prime core,
+			// under the threshold above, which left six SPU threads sharing three cores while those
+			// four stood by. They get every core but the prime one instead.
+			// ARMSX3_SPU_FAST_CORES_ONLY=1 in driver_env.txt goes back to the narrow mask, for an A/B.
+			// Read on first use, after driver_env.txt has been applied.
+			static const bool s_fast_cores_only = []
+			{
+				const char* const env = std::getenv("ARMSX3_SPU_FAST_CORES_ONLY");
+				return env && env[0] == '1';
+			}();
+
+			if (!s_fast_cores_only && is_arm_single_core_design(std::popcount(present_mask)))
+			{
+				spu_mask = present_mask & ~prime_mask;
+			}
 
 			switch (group)
 			{
