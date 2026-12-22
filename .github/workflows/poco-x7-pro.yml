@@ -17,6 +17,8 @@ on:
   push:
     branches:
       - poco-x7-pro
+    paths-ignore:
+      - .github/workflows/poco-x7-pro-release.yml
   workflow_dispatch:
 
 concurrency:
