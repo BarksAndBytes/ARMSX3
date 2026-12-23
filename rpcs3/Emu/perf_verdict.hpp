@@ -28,12 +28,14 @@ namespace diag
 		double spu_run = 0;        // the busiest SPU thread
 		double spu_queued = 0;     // the longest any SPU thread waited for a core
 
+		double steady_fps = 0;     // 30 or 60 when nearly every frame took just that long, else 0
 		double clock_cap = 100;    // lowest clock limit seen on any cluster, % of its maximum
 	};
 
 	enum class cause : std::uint8_t
 	{
 		none,       // at the frame limit
+		paced,      // the game itself holds a steady 30 or 60
 		cores,      // not enough free CPU cores
 		gpu,
 		display,
@@ -51,6 +53,7 @@ namespace diag
 		switch (c)
 		{
 		case cause::none: return "at the frame limit";
+		case cause::paced: return "steady, at the game's own pace";
 		case cause::cores: return "too few free CPU cores";
 		case cause::gpu: return "GPU";
 		case cause::display: return "display hand-off";
@@ -68,12 +71,36 @@ namespace diag
 		return std::max(0.0, 100 - w.rsx_limiter - w.rsx_gpu - w.rsx_display - w.rsx_game - w.rsx_queued);
 	}
 
+	// 30 or 60 when the frames are as even as a game makes them by waiting for the screen, else 0.
+	// Both times in ms. Slower steps (20, 15) are left out: a game that lands on those is late.
+	inline double steady_rate(double typical, double slowest5)
+	{
+		for (const double fps : {60.0, 30.0})
+		{
+			const double frame = 1000 / fps;
+
+			if (typical >= frame * 0.985 && typical <= frame * 1.015 && slowest5 <= frame * 1.05)
+			{
+				return fps;
+			}
+		}
+
+		return 0;
+	}
+
 	inline cause find_cause(const window_summary& w)
 	{
 		// Time to spare in nearly every frame: whatever else is busy, it is keeping up.
 		if (w.on_time >= 85)
 		{
 			return cause::none;
+		}
+
+		// Even frames at 30 or 60, with the graphics side mostly waiting to be given work: that is
+		// the game's own limiter, not something falling behind.
+		if (w.steady_fps > 0 && w.rsx_game >= 40 && w.ppu_run < 90)
+		{
+			return cause::paced;
 		}
 
 		// Thread times cover the whole window, smooth part included, so ask less of them when only a

@@ -1294,16 +1294,23 @@ static std::vector<std::pair<u32, u32>> ppu_dump_env_ranges(const char* name)
 // call stack, and let it go. Pausing first matters: compiled code only writes CIA and flushes
 // registers to the thread context when it leaves the block, and the pause check on a loop's
 // back edge is what makes a spinning thread do that, so its dump names the loop it was in.
+//
+// The performance problem log asks for the same through the flag when the picture has stopped.
+atomic_t<bool> g_ppu_thread_dump_requested{false};
+
 static void ppu_dump_threads_on_request()
 {
-	const std::string trigger = fs::get_config_dir() + "dump_threads";
-
-	if (!fs::is_file(trigger))
+	if (!g_ppu_thread_dump_requested.exchange(false))
 	{
-		return;
-	}
+		const std::string trigger = fs::get_config_dir() + "dump_threads";
 
-	fs::remove_file(trigger);
+		if (!fs::is_file(trigger))
+		{
+			return;
+		}
+
+		fs::remove_file(trigger);
+	}
 
 	std::vector<shared_ptr<named_thread<ppu_thread>>> threads;
 	std::vector<shared_ptr<named_thread<spu_thread>>> spus;

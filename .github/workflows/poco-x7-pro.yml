@@ -133,6 +133,14 @@ jobs:
           mkdir -p $ui/main/jniLibs/arm64-v8a
           "$strip" --strip-unneeded -o $ui/main/jniLibs/arm64-v8a/libarmsx3-core.so build-android/android/libarmsx3-core.so
 
+      # A crash report from the phone (ARMSX3-crashes.txt) gives addresses in the stripped library.
+      # The symbol table left behind here turns them into function names.
+      - name: Keep the symbols
+        run: |
+          objcopy="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy"
+          "$objcopy" --only-keep-debug build-android/android/libarmsx3-core.so libarmsx3-core.so.sym
+          ls -l libarmsx3-core.so.sym
+
       # Each runner makes its own debug key, and Android refuses an update signed with another one.
       # Keeping the first key lets a later build install over this one.
       - name: Keep the signing key between builds
@@ -162,4 +170,11 @@ jobs:
         with:
           name: armsx3-poco-x7-pro
           path: android/armsx3-ui/app/build/outputs/apk/github/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload the symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: symbols-for-crash-reports
+          path: libarmsx3-core.so.sym
           if-no-files-found: error

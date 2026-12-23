@@ -310,6 +310,17 @@ object Rpcs3Bridge {
         // run before it ended.
         runCatching { logPreviousExit() }
 
+        // Off this thread: Android's reports can be megabytes, and the app is still starting.
+        appContext?.let { ctx ->
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                Thread({
+                    runCatching { CrashReports.collect(ctx, File(ARMSX3.rootDirectory, "cache")) }
+                        .onFailure { runCatching { ARMSX3.instance.logAndroid("crash reports: $it") } }
+                        .getOrNull()?.let { runCatching { ARMSX3.instance.logAndroid(it) } }
+                }, "armsx3-crash-reports").apply { isDaemon = true }.start()
+            }
+        }
+
         // Two blocking service loops the core needs someone to run for it.
         //
         // startMainThreadProcessor drains Emu.CallFromMainThread. Without it,

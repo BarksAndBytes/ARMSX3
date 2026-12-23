@@ -861,6 +861,8 @@ namespace rsx::prof
 	// diagnostics. No call stacks, no registers, no guest memory reads -- those are what made
 	// the earlier stall dump fault three times and freeze the emulator into something that
 	// looked exactly like the hang it was supposed to explain.
+	static thread_local bool t_list_lwmutexes = false;
+
 	static std::string sample_guest_threads(bool running_only)
 	{
 		std::string out;
@@ -1110,7 +1112,7 @@ namespace rsx::prof
 				waiter = lv.waiter;
 			}
 
-			if ((!w.empty() || owner) && deep_stall_dump())
+			if ((!w.empty() || owner) && (t_list_lwmutexes || deep_stall_dump()))
 			{
 				fmt::append(out, "\n      lwmutex 0x%08x owner=0x%x waiter=0x%x lwcond_waiters=%d sq:%s",
 					id, owner, waiter, +lw.lwcond_waiters, w.empty() ? " -" : w.c_str());
@@ -1232,6 +1234,19 @@ namespace rsx::prof
 			}
 		});
 
+		return out;
+	}
+
+	// For the performance problem log, when the picture has stopped (perf_diag.cpp): every guest
+	// thread, the locks they hold and wait for, and the queue the RSX sends its interrupts to.
+	// Works with the profiler off, and does not hold the game's threads.
+	std::string describe_guest_threads()
+	{
+		t_list_lwmutexes = true;
+		std::string out = sample_guest_threads(false);
+		t_list_lwmutexes = false;
+
+		fmt::append(out, "\n      RSX->game queue: id=0x%x pending=%u/32 ppu_waiting=%u", +g_rsx_q_id, +g_rsx_q_pending, +g_rsx_q_waiter);
 		return out;
 	}
 

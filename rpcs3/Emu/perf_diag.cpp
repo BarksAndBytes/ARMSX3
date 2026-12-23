@@ -28,6 +28,15 @@
 
 LOG_CHANNEL(perf_log, "PERF");
 
+// lv2.cpp: has the next tick of its watch thread log every PPU and SPU thread's context
+extern atomic_t<bool> g_ppu_thread_dump_requested;
+
+namespace rsx::prof
+{
+	// rsx_profiler.cpp. Declared here because the SPU cache key covers rsx_profiler.h.
+	std::string describe_guest_threads();
+}
+
 namespace diag
 {
 	std::atomic<bool> g_enabled{false};
@@ -37,6 +46,9 @@ namespace diag
 	namespace
 	{
 		constexpr u64 window_us = 10'000'000;
+		constexpr u64 frozen_us = 10'000'000;      // no new picture for this long is a freeze
+		constexpr u64 frozen_again_us = 15'000'000; // looked at once more, to tell stuck from slow
+		constexpr u32 max_freezes = 4;              // reported per game start
 		constexpr u64 max_file_size = 4 << 20;
 		constexpr usz wait_count = static_cast<usz>(wait::count);
 
@@ -88,6 +100,7 @@ namespace diag
 		u64 s_last_idle = 0;
 		u64 s_last_pause = 0;
 
+		atomic_t<u64> s_drawn_at{0}; // when the last frame ended
 		atomic_t<u32> s_pipelines{0};
 		atomic_t<u32> s_spu_programs{0};
 
@@ -118,6 +131,10 @@ namespace diag
 			u64 frames = 0;
 			u64 frame_time = 0;
 			u32 long_frames = 0;
+			u64 running_since = 0; // start of play, or the end of the last pause
+			u64 frozen_since = 0;
+			u32 freeze_reports = 0; // of the current freeze
+			u32 freezes = 0;
 			bool file_failed = false;
 		};
 
@@ -331,6 +348,64 @@ namespace diag
 				g_cfg.video.resolution_scale_percent.get(), g_cfg.core.thread_scheduler.get(), g_cfg.video.multithreaded_rsx ? "on" : "off"));
 		}
 
+		// Says what every thread is doing when the picture has stopped but the game was not paused.
+		// The game is not touched for this. The registers and call stacks go to ARMSX3.log, which
+		// does hold the threads for a moment, so only once the first look is safely on disk.
+		void check_freeze(u64 now)
+		{
+			const u64 drawn = s_drawn_at.load();
+
+			if (!drawn)
+			{
+				return;
+			}
+
+			const u64 since = std::max(drawn, s_session.running_since);
+
+			if (s_session.frozen_since && drawn > s_session.frozen_since)
+			{
+				write(fmt::format("  the picture moved again after %.1f s\n", (drawn - s_session.frozen_since) / 1e6));
+				s_session.frozen_since = 0;
+				s_session.freeze_reports = 0;
+			}
+
+			const u32 done = s_session.freeze_reports;
+
+			if (now < since + (done ? frozen_again_us : frozen_us) || done >= 2)
+			{
+				return;
+			}
+
+			if (!done)
+			{
+				if (s_session.freezes >= max_freezes)
+				{
+					return;
+				}
+
+				s_session.freezes++;
+				s_session.frozen_since = since;
+
+				if (!s_session.started)
+				{
+					s_session.started = since;
+					write_header();
+				}
+			}
+
+			s_session.freeze_reports++;
+
+			write(fmt::format("\n**** %s: no new picture for %.0f s%s. What every thread is doing: ****%s\n\n",
+				clock_time(), (now - since) / 1e6, done ? " (second look)" : "", rsx::prof::describe_guest_threads()));
+
+			perf_log.error("The picture has not changed for %.0f s, see ARMSX3-performance.txt", (now - since) / 1e6);
+
+			if (done)
+			{
+				g_ppu_thread_dump_requested = true;
+			}
+		}
+
 		void write_window(u64 now, frame_window&& frames)
 		{
 			const u64 elapsed_ns = (now - s_session.window_start) * 1000;
@@ -410,20 +485,22 @@ namespace diag
 
 			s_session.clocks.clear();
 
+			auto& times = frames.times;
+			std::sort(times.begin(), times.end());
+			const auto at = [&](usz pct) { return times[std::min(times.size() - 1, times.size() * pct / 100)] / 1000.0; };
+			w.steady_fps = steady_rate(at(50), at(95));
+
 			const cause why = find_cause(w);
 			s_session.causes[static_cast<usz>(why)]++;
 			s_session.frames += frames.times.size();
 			s_session.frame_time += sum.total;
 			s_session.long_frames += frames.long_frames;
 
-			auto& times = frames.times;
-			std::sort(times.begin(), times.end());
-			const auto at = [&](usz pct) { return times[std::min(times.size() - 1, times.size() * pct / 100)] / 1000.0; };
 			const u64 second = (now - s_session.started) / 1'000'000;
 
 			std::string text = fmt::format("[%02u:%02u] %.1f fps, ", second / 60, second % 60, times.size() * 1e6 / sum.total);
 
-			if (why == cause::none)
+			if (why == cause::none || why == cause::paced)
 			{
 				fmt::append(text, "%s\n", name_of(why));
 			}
@@ -518,6 +595,7 @@ namespace diag
 		frame.game = idle - std::min(idle, frame.of(wait::limiter));
 
 		s_last_frame = now;
+		s_drawn_at = now;
 		s_last_idle = idle_us;
 		s_last_pause = pause;
 		g_rsx_thread.store(self, std::memory_order_relaxed);
@@ -577,9 +655,16 @@ namespace diag
 			std::lock_guard lock(s_mutex);
 			s_window = {};
 			s_session.window_start = 0;
+			s_session.running_since = 0;
 			return;
 		}
 
+		if (!s_session.running_since)
+		{
+			s_session.running_since = now;
+		}
+
+		check_freeze(now);
 		sample_clocks();
 
 		if (!s_session.window_start)
@@ -650,6 +735,7 @@ namespace diag
 
 		g_enabled = false;
 		g_rsx_thread = nullptr;
+		s_drawn_at = 0;
 		s_session = {};
 
 		std::lock_guard lock(s_mutex);
