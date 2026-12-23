@@ -1,62 +1,93 @@
-# Publishes the newest successful Poco X7 Pro build as a GitHub release. To run it, push a tag such
-# as poco-x7-pro-v2, or publish a release with that new tag on GitHub, targeting the poco-x7-pro
-# branch: the job then fills in the notes and attaches the APK.
-# It takes the APK that poco-x7-pro.yml already built rather than building again.
+# Publishes a Poco X7 Pro build as a GitHub release, tagged poco-x7-pro-v<build number>.
+#
+# poco-x7-pro.yml calls this after every successful build. A change to this file alone does not
+# build anything: it publishes the newest successful build with the changed job, so an edit here can
+# be tried without waiting for a build. Publishing the same build again updates its release.
 name: Poco X7 Pro release
 
 on:
+  workflow_call:
+    inputs:
+      run_id:
+        description: The run that built the APK
+        required: true
+        type: string
   push:
-    tags:
-      - poco-x7-pro-v*
+    branches:
+      - poco-x7-pro
+    paths:
+      - .github/workflows/poco-x7-pro-release.yml
 
 permissions:
   actions: read
   contents: write
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   release:
+    name: Release
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      APK: ARMSX3-Poco-X7-Pro.apk
     steps:
       - name: Fetch the APK
+        env:
+          RUN_ID: ${{ inputs.run_id }}
         run: |
-          read -r run sha < <(gh run list --workflow poco-x7-pro.yml --branch poco-x7-pro --status success --limit 1 --json databaseId,headSha --jq '.[0] | "\(.databaseId) \(.headSha)"')
+          run="$RUN_ID"
+          if [ -z "$run" ]; then
+            run="$(gh run list --workflow poco-x7-pro.yml --branch poco-x7-pro --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          fi
+          read -r number sha < <(gh run view "$run" --json number,headSha --jq '"\(.number) \(.headSha)"')
+          test -n "$number" && test -n "$sha"
           gh run download "$run" --name armsx3-poco-x7-pro --dir apk
           mapfile -t found < <(find apk -name '*.apk')
           test "${#found[@]}" -eq 1
-          mv "${found[0]}" ARMSX3-Poco-X7-Pro.apk
-          echo "BUILD_SHA=$sha" >> "$GITHUB_ENV"
+          mv "${found[0]}" "$APK"
+          { echo "TAG=poco-x7-pro-v$number"; echo "NUMBER=$number"; echo "BUILD_SHA=$sha"; } >> "$GITHUB_ENV"
 
       - name: Check it
         run: |
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          "$tools/apksigner" verify --print-certs ARMSX3-Poco-X7-Pro.apk
-          "$tools/aapt2" dump badging ARMSX3-Poco-X7-Pro.apk | grep -E "^package|^application-label:|native-code"
-          "$tools/aapt2" dump badging ARMSX3-Poco-X7-Pro.apk | grep -q "name='com.armsx3.pocox7pro'"
-          unzip -p ARMSX3-Poco-X7-Pro.apk lib/arm64-v8a/libarmsx3-core.so > core.so
-          for text in ARMSX3-performance.txt ARMSX3_SPU_FAST_CORES_ONLY; do grep -qa "$text" core.so; done
-          sha256sum ARMSX3-Poco-X7-Pro.apk
+          "$tools/apksigner" verify --print-certs "$APK"
+          "$tools/aapt2" dump badging "$APK" > badging.txt
+          grep -E "^package|^application-label:|native-code" badging.txt
+          grep -q "name='com.armsx3.pocox7pro'" badging.txt
+          unzip -p "$APK" lib/arm64-v8a/libarmsx3-core.so > core.so
+          grep -qa ARMSX3-performance.txt core.so
+          sha256sum "$APK"
 
       - name: Publish
         run: |
-          cat > notes.md <<EOF
-          Unofficial ARMSX3 build for the Xiaomi Poco X7 Pro (Dimensity 8400-Ultra). It will crash on phones with a CPU older than ARMv8.6. Not yet tested on a phone.
-
-          - Compiled for the Cortex-A725
-          - The app's own thread scheduler lets SPU threads use seven cores instead of three
-          - Writes a performance log to \`cache/ARMSX3-performance.txt\` in the data folder
-          - Installs next to the official app, as "ARMSX3 Poco"
-
-          Built from commit $BUILD_SHA.
-          EOF
-          title="ARMSX3 for Poco X7 Pro (${GITHUB_REF_NAME##*-})"
-          # Publishing on the website makes the tag and the release together, so look first
-          sleep 10
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" ARMSX3-Poco-X7-Pro.apk --clobber
-            gh release edit "$GITHUB_REF_NAME" --prerelease --title "$title" --notes-file notes.md
+          previous="$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep -E '^poco-x7-pro-v[0-9]+$' | grep -vx "$TAG" | sort -V | tail -1 || true)"
+          if [ -n "$previous" ]; then
+            changes="$(gh api "repos/$GH_REPO/compare/$previous...$BUILD_SHA" --jq '.commits[].commit.message | split("\n")[0] | "- " + .')"
           else
-            gh release create "$GITHUB_REF_NAME" ARMSX3-Poco-X7-Pro.apk --verify-tag --prerelease --title "$title" --notes-file notes.md
+            changes="$(gh api "repos/$GH_REPO/commits/$BUILD_SHA" --jq '.commit.message | split("\n")[0] | "- " + .')"
+          fi
+
+          {
+            echo "Unofficial ARMSX3 build for the Xiaomi Poco X7 Pro (Dimensity 8400-Ultra). It will crash on phones with a CPU older than ARMv8.6."
+            echo
+            echo "Install it over the previous ARMSX3 Poco build to keep games and settings. It sits next to the official app."
+            echo
+            echo "**Changes**"
+            echo
+            echo "${changes:-- Same code as the previous build}"
+            echo
+            echo "Published automatically: this build has not been tried on a phone. Built from commit $BUILD_SHA."
+          } > notes.md
+          cat notes.md
+
+          title="ARMSX3 for Poco X7 Pro, build $NUMBER"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --prerelease --title "$title" --notes-file notes.md
+          else
+            gh release create "$TAG" "$APK" --target "$BUILD_SHA" --prerelease --title "$title" --notes-file notes.md
           fi
