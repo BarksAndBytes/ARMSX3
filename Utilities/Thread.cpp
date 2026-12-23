@@ -9,6 +9,7 @@
 #include "Emu/RSX/RSXThread.h"
 #include "Emu/system_config.h"
 #include "Thread.h"
+#include <atomic>
 #include <bit>
 #include <cstdlib>
 #include <cstring>
@@ -3612,6 +3613,11 @@ static bool fault_is_recoverable(fault_class fault) noexcept
 }
 #endif
 
+#ifdef __ANDROID__
+// Set by the renderer (VKPipelineGuard.cpp), to note which shader the graphics driver crashed on
+std::atomic<void (*)()> g_foreign_fault_hook{nullptr};
+#endif
+
 static void signal_handler(int sig, siginfo_t* info, void* uct) noexcept
 {
 	ucontext_t* context = static_cast<ucontext_t*>(uct);
@@ -3626,6 +3632,11 @@ static void signal_handler(int sig, siginfo_t* info, void* uct) noexcept
 	// keeps that working, and keeps ordinary tombstones for crashes that are genuinely elsewhere.
 	if (!is_emulator_fault(info->si_addr))
 	{
+		if (const auto hook = g_foreign_fault_hook.load())
+		{
+			hook();
+		}
+
 		// Say whether this is a stack overflow before handing the fault on, because the tombstone
 		// cannot. A guard page is PROT_NONE, so overrunning a stack reports SEGV_ACCERR at an address
 		// that looks like any other bad pointer, and the backtrace shows only the JIT'd frame that

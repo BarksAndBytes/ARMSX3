@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "Utilities/mutex.h"
 #include "VKProgramPipeline.h"
+#include "VKPipelineGuard.h"
 #include "VKResourceManager.h"
 #include "vkutils/descriptors.h"
 #include "vkutils/device.h"
@@ -54,6 +55,9 @@ namespace vk
 
 	// The last failure of program::try_link on this thread, for link() to stop with
 	static thread_local VkResult s_last_link_result = VK_SUCCESS;
+
+	// Set while link() runs, whose callers cannot do without the pipeline
+	static thread_local bool s_must_link = false;
 
 	namespace glsl
 	{
@@ -239,6 +243,8 @@ namespace vk
 			vkCreateShaderModule(*g_render_device, &vs_info, nullptr, &m_handle);
 
 #ifdef __ANDROID__
+			pipeline_guard::add_shader(m_handle, m_compiled, m_source);
+
 			// ARMSX3: nothing reads the GLSL or the SPIR-V once the module exists (get_source is for
 			// the shader log, before compile; get_compiled has no caller), so free them now rather
 			// than with the program. Kept, they were two allocations per shader for its whole life,
@@ -333,7 +339,9 @@ namespace vk
 
 		program& program::link(VkPipelineCache pipeline_cache, bool separate_objects)
 		{
+			s_must_link = true;
 			const bool linked = try_link(pipeline_cache, separate_objects);
+			s_must_link = false;
 
 			if (!linked)
 			{
@@ -417,12 +425,26 @@ namespace vk
 					? g_render_device->get_pipeline_cache()
 					: VK_NULL_HANDLE;
 
+			const pipeline_guard::compile_scope guard(p_graphics_info, !s_must_link);
+
 			VkResult result;
-			if (is_graphics_pipe)
+			if (guard.get_mode() == pipeline_guard::mode::skip)
+			{
+				// The driver crashed on it twice, the second time with the careful options below
+				result = VK_ERROR_UNKNOWN;
+			}
+			else if (is_graphics_pipe)
 			{
 				VkGraphicsPipelineCreateInfo create_info = *p_graphics_info;
 				create_info.layout = m_pipeline_layout;
-				result = vkCreateGraphicsPipelines(m_device, cache, 1, &create_info, nullptr, &m_pipeline);
+
+				if (guard.get_mode() == pipeline_guard::mode::careful)
+				{
+					create_info.flags |= VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT;
+				}
+
+				result = vkCreateGraphicsPipelines(m_device, guard.get_mode() == pipeline_guard::mode::careful ? VK_NULL_HANDLE : cache,
+					1, &create_info, nullptr, &m_pipeline);
 			}
 			else
 			{

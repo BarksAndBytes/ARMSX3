@@ -765,6 +765,7 @@ if(TARGET 3rdparty_vulkan)
         RSX/VK/VKMemAlloc.cpp
         RSX/VK/VKOverlays.cpp
         RSX/VK/VKPipelineCompiler.cpp
+        RSX/VK/VKPipelineGuard.cpp
         RSX/VK/VKPresent.cpp
         RSX/VK/VKProgramPipeline.cpp
         RSX/VK/VKQueryPool.cpp
