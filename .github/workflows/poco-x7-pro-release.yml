@@ -89,5 +89,7 @@ jobs:
             gh release upload "$TAG" "$APK" --clobber
             gh release edit "$TAG" --prerelease --title "$title" --notes-file notes.md
           else
-            gh release create "$TAG" "$APK" --target "$BUILD_SHA" --prerelease --title "$title" --notes-file notes.md
+            # The branch, not the commit: GitHub refuses this token a tag on a commit that changed a
+            # workflow unless a branch already ends there. After a build the two are the same.
+            gh release create "$TAG" "$APK" --target poco-x7-pro --prerelease --title "$title" --notes-file notes.md
           fi
