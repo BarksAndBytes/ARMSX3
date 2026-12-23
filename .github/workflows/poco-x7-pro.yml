@@ -178,3 +178,14 @@ jobs:
           name: symbols-for-crash-reports
           path: libarmsx3-core.so.sym
           if-no-files-found: error
+
+  release:
+    name: Release
+    needs: android
+    if: github.ref == 'refs/heads/poco-x7-pro'
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/poco-x7-pro-release.yml
+    with:
+      run_id: ${{ github.run_id }}
