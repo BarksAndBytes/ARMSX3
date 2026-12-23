@@ -42,6 +42,7 @@ jobs:
       ANDROID_API: 33
       ARM_MARCH: armv8.6-a+fp16
       ARM_MTUNE: cortex-a725
+      SIGNER_SHA256: 99d1c3913a364cc2ed453d57866e094b1f6286cffe7f4be2289e59ac770dad52
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 3G
       CCACHE_SLOPPINESS: include_file_mtime,include_file_ctime,time_macros
@@ -57,6 +58,35 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      # Android only installs an update signed with the same key as the app on the phone. This one is
+      # made and kept by the BarksAndBytes/signing repository (key ARMSX3_POCO), which copies it here
+      # as the ANDROID_* secrets. Checked first, so a missing or replaced key fails in seconds.
+      - name: Set up the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::No signing key. Run the signing repository's workflow in sync mode for ARMSX3_POCO."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.p12"
+          keytool -list -v -keystore "$RUNNER_TEMP/upload.p12" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" \
+            | grep -oE '([0-9A-F]{2}:){31}[0-9A-F]{2}' | head -1 | tr -d ':' | tr 'A-F' 'a-f' > "$RUNNER_TEMP/signer"
+          if [ "$(cat "$RUNNER_TEMP/signer")" != "$SIGNER_SHA256" ]; then
+            echo "::error::The signing key is not the one earlier releases used, so this build could not be installed over them."
+            exit 1
+          fi
+          {
+            echo "storeFile=$RUNNER_TEMP/upload.p12"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/armsx3-ui/keystore.properties
 
       - uses: android-actions/setup-android@v3
         with:
@@ -141,14 +171,6 @@ jobs:
           "$objcopy" --only-keep-debug build-android/android/libarmsx3-core.so libarmsx3-core.so.sym
           ls -l libarmsx3-core.so.sym
 
-      # Each runner makes its own debug key, and Android refuses an update signed with another one.
-      # Keeping the first key lets a later build install over this one.
-      - name: Keep the signing key between builds
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: poco-x7-pro-debug-key
-
       # So the two icons can be told apart when the released app is installed as well.
       - name: Name the app
         run: |
@@ -163,7 +185,7 @@ jobs:
         env:
           CFLAGS: -w
           CXXFLAGS: -w
-        run: ./gradlew :app:assembleGithubRelease -Parmsx3.minSdk=$ANDROID_API -Parmsx3.needsDotprod=true -Parmsx3.appIdSuffix=.pocox7pro -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8" --stacktrace
+        run: ./gradlew :app:assembleGithubRelease -Parmsx3.minSdk=$ANDROID_API -Parmsx3.needsDotprod=true -Parmsx3.appIdSuffix=.pocox7pro -Parmsx3.uploadSigning -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8" --stacktrace
 
       - name: Upload the APK
         uses: actions/upload-artifact@v4

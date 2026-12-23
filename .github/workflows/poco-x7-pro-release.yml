@@ -1,8 +1,5 @@
 # Publishes a Poco X7 Pro build as a GitHub release, tagged poco-x7-pro-v<build number>.
-#
-# poco-x7-pro.yml calls this after every successful build. A change to this file alone does not
-# build anything: it publishes the newest successful build with the changed job, so an edit here can
-# be tried without waiting for a build. Publishing the same build again updates its release.
+# poco-x7-pro.yml calls this after every successful build.
 name: Poco X7 Pro release
 
 on:
@@ -12,11 +9,6 @@ on:
         description: The run that built the APK
         required: true
         type: string
-  push:
-    branches:
-      - poco-x7-pro
-    paths:
-      - .github/workflows/poco-x7-pro-release.yml
 
 permissions:
   actions: read
@@ -34,18 +26,16 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       APK: ARMSX3-Poco-X7-Pro.apk
+      # The key every release must be signed with, or phones refuse it as an update
+      SIGNER_SHA256: 99d1c3913a364cc2ed453d57866e094b1f6286cffe7f4be2289e59ac770dad52
     steps:
       - name: Fetch the APK
         env:
           RUN_ID: ${{ inputs.run_id }}
         run: |
-          run="$RUN_ID"
-          if [ -z "$run" ]; then
-            run="$(gh run list --workflow poco-x7-pro.yml --branch poco-x7-pro --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
-          fi
-          read -r number sha < <(gh run view "$run" --json number,headSha --jq '"\(.number) \(.headSha)"')
+          read -r number sha < <(gh run view "$RUN_ID" --json number,headSha --jq '"\(.number) \(.headSha)"')
           test -n "$number" && test -n "$sha"
-          gh run download "$run" --name armsx3-poco-x7-pro --dir apk
+          gh run download "$RUN_ID" --name armsx3-poco-x7-pro --dir apk
           mapfile -t found < <(find apk -name '*.apk')
           test "${#found[@]}" -eq 1
           mv "${found[0]}" "$APK"
@@ -54,7 +44,8 @@ jobs:
       - name: Check it
         run: |
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          "$tools/apksigner" verify --print-certs "$APK"
+          "$tools/apksigner" verify --print-certs "$APK" | tee certs.txt
+          grep -q "certificate SHA-256 digest: $SIGNER_SHA256" certs.txt
           "$tools/aapt2" dump badging "$APK" > badging.txt
           grep -E "^package|^application-label:|native-code" badging.txt
           grep -q "name='com.armsx3.pocox7pro'" badging.txt
@@ -74,7 +65,9 @@ jobs:
           {
             echo "Unofficial ARMSX3 build for the Xiaomi Poco X7 Pro (Dimensity 8400-Ultra). It will crash on phones with a CPU older than ARMv8.6."
             echo
-            echo "Install it over the previous ARMSX3 Poco build to keep games and settings. It sits next to the official app."
+            echo "Installs over build 3 or later and keeps your games and settings. Builds 1 and 2 were signed with keys that no longer exist: from those, use Back up app data in the settings, uninstall, install this, then Restore app data. Firmware and installed games are not in the backup."
+            echo
+            echo "It sits next to the official app."
             echo
             echo "**Changes**"
             echo
