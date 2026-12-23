@@ -168,6 +168,18 @@ object ConfigDatabase {
         // (Odin 3, 2026-09-17).
         "NPUB31590" to "Core:\n  PPU Decoder: Recompiler (LLVM)\n",
 
+        // LittleBigPlanet: the database entry turned MSAA on here (MSAA: Auto over a Disabled global
+        // config, BCUS98208). With it on the game reads a depth buffer as a multisampled texture, and
+        // the Mali-G720's driver (49.1.0) crashed compiling a pipeline with that shader in it a few
+        // seconds into the game. RPCS3's wiki recommends anti-aliasing off for this game anyway. An
+        // MSAA value set for the game itself still wins.
+        "BCUS98208" to "Video:\n  MSAA: Disabled\n",
+        "BCUS98148" to "Video:\n  MSAA: Disabled\n",
+        "BCES00141" to "Video:\n  MSAA: Disabled\n",
+        "BCES00611" to "Video:\n  MSAA: Disabled\n",
+        "NPEA00241" to "Video:\n  MSAA: Disabled\n",
+        "NPUA80472" to "Video:\n  MSAA: Disabled\n",
+
         // Killzone 3: the database turns Write Color Buffers on so RPCS3's SPU MLAA pass can read
         // each frame back from memory. The "Disable MLAA (Post-processing on SPU)" patch, bundled
         // on for this title since 4009bb5551, removes that pass, and the RPCS3 wiki says the

@@ -148,6 +148,13 @@ namespace rsx
 					pipeline_data pdata{};
 					f.read(&pdata, f.size());
 
+					if (g_cfg.video.antialiasing_level == msaa_level::none && (pdata.vp_multisampled_textures || pdata.fp_multisampled_textures))
+					{
+						// Saved while MSAA was on. No surface is multisampled now, so no draw can use it, and
+						// some Mali drivers crash compiling these (LittleBigPlanet).
+						continue;
+					}
+
 					auto entry = unpack(pdata);
 
 					if (std::get<1>(entry).data.empty() || !std::get<2>(entry).ucode_length)
