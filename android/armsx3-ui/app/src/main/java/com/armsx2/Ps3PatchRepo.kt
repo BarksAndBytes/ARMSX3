@@ -989,6 +989,16 @@ object Ps3PatchRepo {
             appVersion = "All",
             sinceRevision = 35,
         ),
+        // PORTAL 2, BLUS30732 -- Whatcookie's "Disable SPU MLAA - Multiple titles (02)" from RPCS3's
+        // database, copied for this disc alone. Makes a freeze in the first level much rarer, but does not
+        // fix it. See canary_patches.yml.
+        Bundled(
+            hash = "SPU-931132fd48a40bce0bec28e21f760b1fc6ca4364",
+            name = "Disable SPU MLAA (Portal 2)",
+            serial = "BLUS30732",
+            appVersion = "All",
+            sinceRevision = 36,
+        ),
     ) + tlouBundled()
 
     /**
@@ -1037,7 +1047,7 @@ object Ps3PatchRepo {
      * install re-imports and enables the new ones. Not a timestamp: it has to be
      * something a diff of this file makes obvious.
      */
-    private const val BUNDLED_REVISION = 35
+    private const val BUNDLED_REVISION = 36
 
     private const val PREFS_NAME = "ARMSX2"
     private const val KEY_BUNDLED_REVISION = "ps3_bundled_patch_revision"

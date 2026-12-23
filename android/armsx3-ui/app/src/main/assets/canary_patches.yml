@@ -1021,6 +1021,26 @@ SPU-9001b44fd7278b5a6fa5385939fe928a0e549394: # SPUNAME: 'PS3_Release/edgepost-m
       - [ be32, 0x000031f4, 0x40800003 ] # il r3 0
       - [ be32, 0x0000349c, 0x40800017 ] # il r23 0
 
+# PORTAL 2, BLUS30732 disc 01.00 -- on a Poco X7 Pro (Dimensity 8400-Ultra) it froze a minute or two
+# into the first level, every run. Its graphics interrupt thread sat in materialsystem_ps3.sprx,
+# which carries the EDGE MLAA task, waiting for SPU work that never finished. With Whatcookie's
+# "Disable SPU MLAA - Multiple titles (02)" from RPCS3's database, one run went five and a half
+# minutes without freezing and the next froze in the same place after five (2026-12-23). So this makes
+# the freeze rarer; it does not fix it. The database's own patch is for every game running this
+# program, so this copy names this disc only.
+SPU-931132fd48a40bce0bec28e21f760b1fc6ca4364: # SPUNAME: 'PS3_Release/edgepost-mlaa-task.s'
+  Disable SPU MLAA (Portal 2):
+    Games:
+      "Portal 2":
+        BLUS30732:
+          - "All"
+    Author: Whatcookie
+    Patch Version: 1.0
+    Notes: Removes the anti-aliasing (MLAA) the game runs on the SPUs. Without it, Portal 2 freezes much sooner.
+    Patch:
+      - [ be32, 0x000031f4, 0x40800003 ] # il r3 0
+      - [ be32, 0x0000349c, 0x40800017 ] # il r23 0
+
 # CALL OF DUTY: BLACK OPS III 01.06 and 01.07, BLES02166 and BLUS31527. Fixes the freezes after the
 # profile loads and in the Zombies menu.
 # staticsurfaces and dynamicmodels wait on each other and requeue forever; staticsurfaces now
